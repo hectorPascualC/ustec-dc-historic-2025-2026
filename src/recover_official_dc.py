@@ -88,20 +88,26 @@ def parse_cdx_wayback(body):
 
 
 def parse_cdx_cc(body):
-    """Accept JSONL and SURT timestamp JSON CDXJ; reject malformed responses."""
+    """Accept JSONL and CDXJ; preserve and cross-check capture timestamps."""
     rows=[]
     for line in body.splitlines():
         line=line.strip()
         if not line:
             continue
+        stamp=None
         if not line.startswith('{'):
             parts=line.split(None, 2)
             if len(parts)!=3 or not parts[1].isdigit() or len(parts[1])!=14:
                 raise ValueError('Invalid Common Crawl CDXJ prefix')
+            stamp=parts[1]
             line=parts[2]
         row=json.loads(line)
         if not isinstance(row,dict) or not row.get('url'):
             raise ValueError('Invalid Common Crawl CDX record')
+        if stamp is not None:
+            if row.get('timestamp') is not None and str(row['timestamp'])!=stamp:
+                raise ValueError('Common Crawl CDXJ timestamp mismatch')
+            row['timestamp']=stamp
         rows.append(row)
     return rows
 
