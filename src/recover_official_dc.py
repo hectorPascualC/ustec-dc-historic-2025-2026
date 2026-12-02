@@ -243,9 +243,9 @@ def download_capture(meta):
         finally:
             response.close()
         from warcio.archiveiterator import ArchiveIterator
-        warc=list(ArchiveIterator(io.BytesIO(raw)))
-        if len(warc)!=1: raise ValueError('WARC range must decode exactly one record')
-        record=warc[0]
+        warc=iter(ArchiveIterator(io.BytesIO(raw)))
+        record=next(warc,None)
+        if record is None: raise ValueError('WARC range contains no record')
         if record.rec_type!='response': raise ValueError('WARC record is not a response')
         if record.rec_headers.get_header('WARC-Target-URI')!=u:
             raise ValueError('WARC target URI mismatch')
@@ -258,6 +258,7 @@ def download_capture(meta):
             raise ValueError('WARC capture timestamp invalid or mismatched') from exc
         raw=record.content_stream().read(CAPS['max_pdf_bytes']+1)
         if len(raw)>CAPS['max_pdf_bytes']: raise ValueError('WARC payload exceeds safe limit')
+        if next(warc,None) is not None: raise ValueError('WARC range must decode exactly one record')
     else: raise ValueError(source)
     if not raw.lstrip().startswith(b'%PDF-'):
         raise ValueError('archive retrieval not a genuine PDF (no PDF magic)')
