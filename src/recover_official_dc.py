@@ -244,8 +244,20 @@ def download_capture(meta):
             response.close()
         from warcio.archiveiterator import ArchiveIterator
         warc=list(ArchiveIterator(io.BytesIO(raw)))
-        if not warc: raise ValueError('WARC range not decoded')
-        raw=warc[0].content_stream().read(CAPS['max_pdf_bytes']+1)
+        if len(warc)!=1: raise ValueError('WARC range must decode exactly one record')
+        record=warc[0]
+        if record.rec_type!='response': raise ValueError('WARC record is not a response')
+        if record.rec_headers.get_header('WARC-Target-URI')!=u:
+            raise ValueError('WARC target URI mismatch')
+        try:
+            expected=datetime.strptime(ts,'%Y%m%d%H%M%S').replace(tzinfo=timezone.utc)
+            actual=datetime.fromisoformat(record.rec_headers.get_header('WARC-Date').replace('Z','+00:00'))
+            if actual.tzinfo is None or actual.astimezone(timezone.utc).replace(microsecond=0)!=expected:
+                raise ValueError('WARC capture timestamp mismatch')
+        except (AttributeError, TypeError, ValueError) as exc:
+            raise ValueError('WARC capture timestamp invalid or mismatched') from exc
+        raw=record.content_stream().read(CAPS['max_pdf_bytes']+1)
+        if len(raw)>CAPS['max_pdf_bytes']: raise ValueError('WARC payload exceeds safe limit')
     else: raise ValueError(source)
     if not raw.lstrip().startswith(b'%PDF-'):
         raise ValueError('archive retrieval not a genuine PDF (no PDF magic)')
@@ -322,6 +334,14 @@ def main(argv=None):
         assert len(PREVIOUS_IDS)==28
         assert parse_cdx_wayback('[["timestamp","original","statuscode"],["20251101120000","https://site/x.pdf","200"]]')[0]['timestamp']=='20251101120000'
         assert parse_cdx_cc('{"url":"https://a/x.pdf","status":"200"}\n')==[{'url':'https://a/x.pdf','status':'200'}]
+        assert parse_cdx_cc('com,example)/ 20251101120000 {"url":"https://example.com/x.pdf"}')[0]['timestamp']=='20251101120000'
+        for invalid in ['com,example)/ 20251101120000 {"url":"https://example.com/x.pdf","timestamp":"20251102120000"}','not CDXJ']:
+            try:
+                parse_cdx_cc(invalid)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError('Invalid CDXJ accepted')
         assert parse_arquivo('com,example)/ 20251101120000 {"url":"https://example.com/x.pdf","timestamp":"20251101120000"}')[0]['timestamp']=='20251101120000'
         assert relevant_codes('507 Informàtica 627 Sistemes F57 PFI F87')==['507','627','F57','F87']
         assert ID_RE.findall('2025/SEC/PFI/245 F57-507; 2025/SEC/266 627; 19262024 507')==['2025/SEC/PFI/245','2025/SEC/266','19262024']
@@ -329,7 +349,7 @@ def main(argv=None):
         assert classify_document('https://x/oferta-vacants.pdf','')=='oferta'
         assert classify_document('https://x/vacants-cobertes.pdf','')=='resultat'
         assert classify_document('https://x/other.pdf','')=='indeterminat'
-        print('10 local unit checks: PASS')
+        print('13 local unit checks: PASS')
         return 0
     out=Path(args.output);out.mkdir(parents=True,exist_ok=True)
     queries=list(archive_queries());rec=[];all_hits=[]
