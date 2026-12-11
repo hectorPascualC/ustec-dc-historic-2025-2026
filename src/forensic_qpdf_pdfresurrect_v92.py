@@ -161,6 +161,8 @@ def check(row):
                         digest.update(block)
                 info["sha256"] = digest.hexdigest()
                 info["bytes"] = old.stat().st_size
+                info["hash_match"] = {key: (info["sha256"] == value) for key, value in expected.items()}
+                info["hash_comparison_status"] = ("MATCH" if any(info["hash_match"].values()) else "CHANGED") if expected else "NO_BASELINE"
                 info["different_text"] = (info.get("has_text", False) and current.get("has_text", False) and info.get("text_sha256") != current.get("text_sha256"))
                 versions.append(info)
             o["extracted_versions"] = versions
